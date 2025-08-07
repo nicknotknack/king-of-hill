@@ -15,13 +15,11 @@ import "forge-std/console.sol";
 contract YourContract {
     // State Variables
     address public immutable owner;
-    string public greeting = "Building Unstoppable Apps!!!";
-    bool public premium = false;
-    uint256 public totalCounter = 0;
-    mapping(address => uint256) public userGreetingCounter;
+
+    mapping(address => uint256) public userDonations;
 
     // Events: a way to emit log statements from smart contract that can be listened to by external parties
-    event GreetingChange(address indexed greetingSetter, string newGreeting, bool premium, uint256 value);
+    event UserDonate(address indexed donator, uint256 value);
 
     // Constructor: Called once on contract deployment
     // Check packages/foundry/deploy/Deploy.s.sol
@@ -37,30 +35,52 @@ contract YourContract {
         _;
     }
 
+    // Array to keep track of all unique donators (iterable)
+    address[] public donators;
+
+    // Internal helper to check if address is already in donators array
+    function _isDonator(address _addr) internal view returns (bool) {
+        for (uint256 i = 0; i < donators.length; i++) {
+            if (donators[i] == _addr) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
-     * Function that allows anyone to change the state variable "greeting" of the contract and increase the counters
-     *
-     * @param _newGreeting (string memory) - new greeting to save on the contract
+     * @notice Allows any user to donate ETH to the contract.
+     * The donation amount is added to the user's total in userDonations mapping.
+     * Emits a UserDonate event.
+     * Adds the donator to the donators array if not already present.
      */
-    function setGreeting(string memory _newGreeting) public payable {
-        // Print data to the anvil chain console. Remove when deploying to a live network.
+    function donate() external payable {
+        require(msg.value > 0, "Donation must be greater than 0");
+        userDonations[msg.sender] += msg.value;
 
-        console.logString("Setting new greeting");
-        console.logString(_newGreeting);
-
-        greeting = _newGreeting;
-        totalCounter += 1;
-        userGreetingCounter[msg.sender] += 1;
-
-        // msg.value: built-in global variable that represents the amount of ether sent with the transaction
-        if (msg.value > 0) {
-            premium = true;
-        } else {
-            premium = false;
+        // Add to donators array if not already present
+        if (!_isDonator(msg.sender)) {
+            donators.push(msg.sender);
         }
 
-        // emit: keyword used to trigger an event
-        emit GreetingChange(msg.sender, _newGreeting, msg.value > 0, msg.value);
+        emit UserDonate(msg.sender, msg.value);
+    }
+
+    /**
+     * @notice Returns the address of the current top donator (by total donated amount).
+     * If there are no donators, returns address(0).
+     */
+    function getTopDonator() external view returns (address, uint256) {
+        address topDonator = address(0);
+        uint256 highestDonation = 0;
+        for (uint256 i = 0; i < donators.length; i++) {
+            uint256 donation = userDonations[donators[i]];
+            if (donation > highestDonation) {
+                highestDonation = donation;
+                topDonator = donators[i];
+            }
+        }
+        return (topDonator, highestDonation);
     }
 
     /**
@@ -68,12 +88,26 @@ contract YourContract {
      * The function can only be called by the owner of the contract as defined by the isOwner modifier
      */
     function withdraw() public isOwner {
-        (bool success,) = owner.call{ value: address(this).balance }("");
+        (bool success, ) = owner.call{value: address(this).balance}("");
         require(success, "Failed to send Ether");
     }
 
     /**
      * Function that allows the contract to receive ETH
      */
-    receive() external payable { }
+    receive() external payable {}
+
+    /**
+     * @notice Returns the list of all donator addresses.
+     */
+    function getDonators() external view returns (address[] memory) {
+        return donators;
+    }
+
+    /**
+     * @notice Returns the total donation amount for a given user.
+     */
+    function getUserDonation(address user) external view returns (uint256) {
+        return userDonations[user];
+    }
 }
